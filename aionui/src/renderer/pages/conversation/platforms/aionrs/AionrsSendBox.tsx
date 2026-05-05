@@ -38,7 +38,6 @@ import { mergeWithCapabilities, type AgentModeOption } from '@/renderer/utils/mo
 import { getModelContextLimit } from '@/renderer/utils/model/modelContextLimits';
 import { getLastAssistantText } from '@/renderer/utils/chat/getLastAssistantText';
 import { ConfigStorage } from '@/common/config/storage';
-import { emitter } from '@/renderer/utils/emitter';
 import { Message, Tag, Tooltip } from '@arco-design/web-react';
 import { Shield } from '@icon-park/react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -173,6 +172,9 @@ const AionrsSendBox: React.FC<{
   const [vadEnabled, setVadEnabled] = useState(false);
   const [continuousMode, setContinuousMode] = useState(false);
 
+  // Declare isBusy early so all hooks below can reference it safely
+  const isBusy = running;
+
   const syncVoiceConfig = useCallback(() => {
     ConfigStorage.get('tools.speechToText')
       .then((config) => {
@@ -227,7 +229,6 @@ const AionrsSendBox: React.FC<{
   const addOrUpdateMessage = useAddOrUpdateMessage();
   const removeMessageByMsgId = useRemoveMessageByMsgId();
   const { setSendBoxHandler } = usePreviewContext();
-  const isBusy = running;
 
   const setContentRef = useLatestRef(setContent);
   const atPathRef = useLatestRef(atPath);
