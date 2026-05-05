@@ -58,6 +58,57 @@ AI_INTEGRATIONS_GEMINI_BASE_URL / AI_INTEGRATIONS_GEMINI_API_KEY
 AI_INTEGRATIONS_OPENROUTER_BASE_URL / AI_INTEGRATIONS_OPENROUTER_API_KEY
 ```
 
+## Features de Voz (implementadas)
+
+### VAD — Voice Activity Detection
+- Detecta silêncio automaticamente usando Web Audio API (AnalyserNode)
+- Para a gravação após 1,5s de silêncio após fala detectada (RMS < 0,02)
+- Ativado em: Settings → Tools → "Voice Activity Detection (VAD)"
+- Sem bibliotecas externas — usa infraestrutura já existente no `useSpeechInput.ts`
+
+### Modo Contínuo
+- Após o TTS terminar de falar, o microfone reinicia automaticamente
+- Ciclo: fala → IA responde → TTS lê resposta → mic liga → fala novamente
+- Requer TTS habilitado para funcionar
+- Ativado em: Settings → Tools → "Continuous voice mode"
+- Implementado via emitter `speech.autostart` em `AionrsSendBox.tsx`
+
+### VoiceStatusBar
+- Barra de pills acima do sendbox mostrando o estado de cada feature de voz
+- Aparece quando qualquer feature está ativa: TTS | VAD | 🔄 Contínuo | ⚡ Auto-envio
+- Clique em qualquer pill para ligar/desligar instantaneamente (sem abrir Settings)
+
+### Controle por chat/voz (linha direta)
+Comandos que podem ser digitados (ou falados + auto-envio) no chat:
+
+| Comando | Ação |
+|---------|------|
+| `/vad on` / `/vad off` | Liga/desliga VAD |
+| `/vad ativar` / `/vad desativar` | Idem em português |
+| `/tts on` / `/tts off` | Liga/desliga TTS |
+| `/tts ativar` / `/tts desativar` | Idem em português |
+| `/voice on` / `/voice off` | Liga/desliga Modo Contínuo |
+| `/continuo on` / `/continuo off` | Idem em português |
+| `/autosend on` / `/autosend off` | Liga/desliga Auto-envio |
+| `/listen` / `/escutar` | Ativa o microfone imediatamente |
+
+### Arquivos modificados para features de voz
+
+```
+src/common/types/speech.ts                          ← +vadEnabled, +continuousMode
+src/renderer/utils/emitter.ts                       ← +speech.autostart event
+src/renderer/hooks/system/useSpeechInput.ts         ← VAD logic (AnalyserNode + silêncio)
+src/renderer/components/chat/SpeechInputButton.tsx  ← +vadEnabled state + autostart listener
+src/renderer/components/settings/...ToolsModalContent.tsx ← +VAD toggle + Contínuo toggle
+src/renderer/pages/conversation/platforms/aionrs/AionrsSendBox.tsx
+  ← VoiceStatusBar, continuousMode, handleVoiceFeatureToggle, voice commands
+```
+
+**Rebuild necessário após mudanças no source:**
+```bash
+cd /home/runner/workspace/aionui && bun run build:renderer:web
+```
+
 ## Bugs conhecidos (resumo — detalhes em SETUP/DEPLOY_GUIDE.md)
 
 1. **`node` não no PATH após install** — criar symlinks em `~/.local/bin/` manualmente

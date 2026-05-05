@@ -13,6 +13,7 @@ import {
   type SpeechInputAvailability,
   type SpeechInputErrorCode,
 } from '@/renderer/hooks/system/useSpeechInput';
+import { useAddEventListener } from '@/renderer/utils/emitter';
 
 type SpeechInputButtonProps = {
   disabled?: boolean;
@@ -43,6 +44,7 @@ const SPEECH_TO_TEXT_CONFIG_CHANGED_EVENT = 'aionui:speech-to-text-config-change
 // after the first load instead of hiding on every fresh mount.
 let _sttEnabledCache: boolean | null = null;
 let _sttConfigLoaded = false;
+let _vadEnabledCache = false;
 
 const getAvailabilityMessageKey = (availability: SpeechInputAvailability) => {
   switch (availability) {
@@ -106,6 +108,7 @@ const SpeechInputButton: React.FC<SpeechInputButtonProps> = ({ disabled, locale,
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isSpeechToTextEnabled, setIsSpeechToTextEnabled] = useState(() => _sttEnabledCache ?? false);
   const [isConfigLoaded, setIsConfigLoaded] = useState(() => _sttConfigLoaded);
+  const [vadEnabled, setVadEnabled] = useState(() => _vadEnabledCache);
   const {
     availability,
     clearError,
@@ -120,6 +123,7 @@ const SpeechInputButton: React.FC<SpeechInputButtonProps> = ({ disabled, locale,
   } = useSpeechInput({
     locale,
     onTranscript,
+    vadEnabled,
   });
 
   const isRecording = status === 'recording';
@@ -142,16 +146,21 @@ const SpeechInputButton: React.FC<SpeechInputButtonProps> = ({ disabled, locale,
           return;
         }
         const enabled = Boolean(config?.enabled);
+        const vad = Boolean(config?.vadEnabled);
         _sttEnabledCache = enabled;
         _sttConfigLoaded = true;
+        _vadEnabledCache = vad;
         setIsSpeechToTextEnabled(enabled);
+        setVadEnabled(vad);
       } catch {
         if (cancelled) {
           return;
         }
         _sttEnabledCache = false;
         _sttConfigLoaded = true;
+        _vadEnabledCache = false;
         setIsSpeechToTextEnabled(false);
+        setVadEnabled(false);
       } finally {
         if (!cancelled) {
           setIsConfigLoaded(true);
@@ -171,6 +180,17 @@ const SpeechInputButton: React.FC<SpeechInputButtonProps> = ({ disabled, locale,
       window.removeEventListener(SPEECH_TO_TEXT_CONFIG_CHANGED_EVENT, handleConfigChanged);
     };
   }, []);
+
+  useAddEventListener(
+    'speech.autostart',
+    () => {
+      if (!disabled && !isRecording && !isProcessing && availability === 'record') {
+        onBeforeRecord?.();
+        void startRecording();
+      }
+    },
+    [disabled, isRecording, isProcessing, availability, onBeforeRecord, startRecording]
+  );
 
   useEffect(() => {
     if (!errorCode) {

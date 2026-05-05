@@ -58,6 +58,7 @@ interface EventTypes {
   'sendbox.reply.clear': void; // clear reply quote
   'staroffice.install.request': [{ conversationId: string; text: string; detectedUrl?: string | null }];
   'staroffice.install.finished': [{ conversationId: string }];
+  'speech.autostart': void;
 }
 
 export const emitter = new EventEmitter<EventTypes>();

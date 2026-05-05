@@ -38,12 +38,62 @@ import { mergeWithCapabilities, type AgentModeOption } from '@/renderer/utils/mo
 import { getModelContextLimit } from '@/renderer/utils/model/modelContextLimits';
 import { getLastAssistantText } from '@/renderer/utils/chat/getLastAssistantText';
 import { ConfigStorage } from '@/common/config/storage';
-import { Message, Tag } from '@arco-design/web-react';
+import { emitter } from '@/renderer/utils/emitter';
+import { Message, Tag, Tooltip } from '@arco-design/web-react';
 import { Shield } from '@icon-park/react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAionrsMessage } from './useAionrsMessage';
 import type { AionrsModelSelection } from './useAionrsModelSelection';
+
+const SPEECH_TO_TEXT_CONFIG_CHANGED_EVENT = 'aionui:speech-to-text-config-changed';
+
+const updateVoiceConfig = async (patch: Record<string, boolean>) => {
+  const current = await ConfigStorage.get('tools.speechToText');
+  const next = { ...current, ...patch };
+  await ConfigStorage.set('tools.speechToText', next as Parameters<typeof ConfigStorage.set>[1]);
+  window.dispatchEvent(new Event(SPEECH_TO_TEXT_CONFIG_CHANGED_EVENT));
+  return next;
+};
+
+type VoiceFeatureKey = 'vadEnabled' | 'ttsEnabled' | 'continuousMode' | 'autoSend';
+
+const VoiceStatusBar: React.FC<{
+  vadEnabled: boolean;
+  ttsEnabled: boolean;
+  continuousMode: boolean;
+  autoSendEnabled: boolean;
+  onToggle: (key: VoiceFeatureKey) => void;
+}> = ({ vadEnabled, ttsEnabled, continuousMode, autoSendEnabled, onToggle }) => {
+  const active = vadEnabled || ttsEnabled || continuousMode || autoSendEnabled;
+  if (!active) return null;
+
+  const pills: { key: VoiceFeatureKey; label: string; on: boolean }[] = [
+    { key: 'ttsEnabled', label: 'TTS', on: ttsEnabled },
+    { key: 'vadEnabled', label: 'VAD', on: vadEnabled },
+    { key: 'continuousMode', label: '🔄 Contínuo', on: continuousMode },
+    { key: 'autoSend', label: '⚡ Auto-envio', on: autoSendEnabled },
+  ];
+
+  return (
+    <div className='flex items-center gap-6px mb-8px flex-wrap'>
+      {pills.map(({ key, label, on }) => (
+        <Tooltip key={key} mini content={on ? `Desativar ${label}` : `Ativar ${label}`}>
+          <span
+            onClick={() => onToggle(key)}
+            className={`inline-flex items-center px-8px py-2px rd-full text-11px cursor-pointer select-none transition-colors ${
+              on
+                ? 'bg-primary-6 text-white'
+                : 'bg-fill-2 text-t-tertiary b-1 b-solid b-border-2'
+            }`}
+          >
+            {label}
+          </span>
+        </Tooltip>
+      ))}
+    </div>
+  );
+};
 
 const useAionrsSendBoxDraft = getSendBoxDraftHook('aionrs', {
   _type: 'aionrs',
@@ -117,25 +167,30 @@ const AionrsSendBox: React.FC<{
   const tts = useTTS();
   const messageList = useMessageList();
   const prevRunningRef = useRef(running);
+  const prevTtsStatusRef = useRef(tts.status);
   const [autoSendEnabled, setAutoSendEnabled] = useState(false);
   const [ttsEnabled, setTtsEnabled] = useState(false);
+  const [vadEnabled, setVadEnabled] = useState(false);
+  const [continuousMode, setContinuousMode] = useState(false);
+
+  const syncVoiceConfig = useCallback(() => {
+    ConfigStorage.get('tools.speechToText')
+      .then((config) => {
+        setAutoSendEnabled(Boolean(config?.autoSend));
+        setTtsEnabled(Boolean(config?.ttsEnabled));
+        setVadEnabled(Boolean(config?.vadEnabled));
+        setContinuousMode(Boolean(config?.continuousMode));
+      })
+      .catch(() => {});
+  }, []);
 
   // Load voice feature settings from STT config
   useEffect(() => {
-    let cancelled = false;
-    ConfigStorage.get('tools.speechToText')
-      .then((config) => {
-        if (cancelled) return;
-        setAutoSendEnabled(Boolean(config?.autoSend));
-        setTtsEnabled(Boolean(config?.ttsEnabled));
-      })
-      .catch(() => {
-        // silently ignore config read failures
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    syncVoiceConfig();
+    const handler = () => syncVoiceConfig();
+    window.addEventListener(SPEECH_TO_TEXT_CONFIG_CHANGED_EVENT, handler);
+    return () => window.removeEventListener(SPEECH_TO_TEXT_CONFIG_CHANGED_EVENT, handler);
+  }, [syncVoiceConfig]);
 
   // Speak last AI response when stream finishes
   useEffect(() => {
@@ -150,6 +205,15 @@ const AionrsSendBox: React.FC<{
       }
     }
   }, [running, ttsEnabled, messageList, tts]);
+
+  // Continuous mode: when TTS finishes playing → auto-start mic
+  useEffect(() => {
+    const prev = prevTtsStatusRef.current;
+    prevTtsStatusRef.current = tts.status;
+    if (continuousMode && prev === 'playing' && tts.status === 'idle' && !isBusy) {
+      emitter.emit('speech.autostart');
+    }
+  }, [tts.status, continuousMode, isBusy]);
 
   useEffect(() => {
     void ipcBridge.conversation.get.invoke({ id: conversation_id }).then((res) => {
@@ -324,7 +388,44 @@ const AionrsSendBox: React.FC<{
     void processInitialMessage();
   }, [conversation_id, executeCommand]);
 
+  const handleVoiceFeatureToggle = useCallback(async (key: VoiceFeatureKey) => {
+    const current = await ConfigStorage.get('tools.speechToText');
+    const currentVal = Boolean((current as Record<string, unknown>)?.[key]);
+    await updateVoiceConfig({ [key]: !currentVal });
+    const label = { vadEnabled: 'VAD', ttsEnabled: 'TTS', continuousMode: 'Modo Contínuo', autoSend: 'Auto-envio' }[key];
+    Message.info(`${label} ${!currentVal ? 'ativado' : 'desativado'}`);
+  }, []);
+
+  const voiceCommandMap = useRef<Record<string, () => Promise<void>>>({});
+  useEffect(() => {
+    voiceCommandMap.current = {
+      '/vad on': async () => { await updateVoiceConfig({ vadEnabled: true }); Message.info('VAD ativado'); },
+      '/vad off': async () => { await updateVoiceConfig({ vadEnabled: false }); Message.info('VAD desativado'); },
+      '/vad ativar': async () => { await updateVoiceConfig({ vadEnabled: true }); Message.info('VAD ativado'); },
+      '/vad desativar': async () => { await updateVoiceConfig({ vadEnabled: false }); Message.info('VAD desativado'); },
+      '/tts on': async () => { await updateVoiceConfig({ ttsEnabled: true }); Message.info('TTS ativado'); },
+      '/tts off': async () => { await updateVoiceConfig({ ttsEnabled: false }); Message.info('TTS desativado'); },
+      '/tts ativar': async () => { await updateVoiceConfig({ ttsEnabled: true }); Message.info('TTS ativado'); },
+      '/tts desativar': async () => { await updateVoiceConfig({ ttsEnabled: false }); Message.info('TTS desativado'); },
+      '/voice on': async () => { await updateVoiceConfig({ continuousMode: true }); Message.info('Modo Contínuo ativado'); },
+      '/voice off': async () => { await updateVoiceConfig({ continuousMode: false }); Message.info('Modo Contínuo desativado'); },
+      '/continuo on': async () => { await updateVoiceConfig({ continuousMode: true }); Message.info('Modo Contínuo ativado'); },
+      '/continuo off': async () => { await updateVoiceConfig({ continuousMode: false }); Message.info('Modo Contínuo desativado'); },
+      '/autosend on': async () => { await updateVoiceConfig({ autoSend: true }); Message.info('Auto-envio ativado'); },
+      '/autosend off': async () => { await updateVoiceConfig({ autoSend: false }); Message.info('Auto-envio desativado'); },
+      '/listen': async () => { emitter.emit('speech.autostart'); },
+      '/escutar': async () => { emitter.emit('speech.autostart'); },
+    };
+  }, []);
+
   const onSendHandler = async (message: string) => {
+    const cmd = message.trim().toLowerCase();
+    const voiceHandler = voiceCommandMap.current[cmd];
+    if (voiceHandler) {
+      await voiceHandler();
+      return;
+    }
+
     if (!teamId && isBusy) {
       Message.warning(t('messages.conversationInProgress'));
       return;
@@ -403,6 +504,14 @@ const AionrsSendBox: React.FC<{
         onClear={clear}
       />
       <ThoughtDisplay thought={thought} running={running} onStop={handleStop} />
+
+      <VoiceStatusBar
+        vadEnabled={vadEnabled}
+        ttsEnabled={ttsEnabled}
+        continuousMode={continuousMode}
+        autoSendEnabled={autoSendEnabled}
+        onToggle={handleVoiceFeatureToggle}
+      />
 
       <SendBox
         value={content}

@@ -35,6 +35,8 @@ type SpeechInputEnvironment = {
 type UseSpeechInputOptions = {
   locale?: string;
   onTranscript: (transcript: string) => void;
+  vadEnabled?: boolean;
+  vadSilenceMs?: number;
 };
 
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1']);
@@ -163,7 +165,7 @@ const mapSpeechInputError = (error: unknown): SpeechInputErrorCode => {
   return 'unknown';
 };
 
-export const useSpeechInput = ({ locale, onTranscript }: UseSpeechInputOptions) => {
+export const useSpeechInput = ({ locale, onTranscript, vadEnabled, vadSilenceMs }: UseSpeechInputOptions) => {
   const [status, setStatus] = useState<SpeechInputStatus>('idle');
   const [errorCode, setErrorCode] = useState<SpeechInputErrorCode | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -179,6 +181,8 @@ export const useSpeechInput = ({ locale, onTranscript }: UseSpeechInputOptions) 
   const mediaSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const analyserDataRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
   const onTranscriptRef = useLatestRef(onTranscript);
+  const vadEnabledRef = useLatestRef(vadEnabled ?? false);
+  const vadSilenceMsRef = useLatestRef(vadSilenceMs ?? 1500);
   const availability = useMemo(() => getSpeechInputAvailability(), []);
 
   const recognitionLocale = locale?.trim() || 'en-US';
@@ -257,6 +261,10 @@ export const useSpeechInput = ({ locale, onTranscript }: UseSpeechInputOptions) 
         }
       }
 
+      let vadSpeechDetected = false;
+      let vadSilenceAccumulatedMs = 0;
+      const VAD_SPEECH_THRESHOLD = 0.02;
+
       visualizerIntervalRef.current = window.setInterval(() => {
         const startedAt = recordingStartedAtRef.current;
         if (startedAt) {
@@ -280,6 +288,23 @@ export const useSpeechInput = ({ locale, onTranscript }: UseSpeechInputOptions) 
         const rms = Math.sqrt(sum / analyserData.length);
         const scaledLevel = clampWaveformLevel(rms * 5.6);
         setRecordingLevels((previous) => createNextWaveformLevels(previous, scaledLevel));
+
+        if (vadEnabledRef.current) {
+          if (rms >= VAD_SPEECH_THRESHOLD) {
+            vadSpeechDetected = true;
+            vadSilenceAccumulatedMs = 0;
+          } else if (vadSpeechDetected) {
+            vadSilenceAccumulatedMs += SPEECH_VISUALIZER_INTERVAL_MS;
+            if (vadSilenceAccumulatedMs >= vadSilenceMsRef.current) {
+              vadSilenceAccumulatedMs = 0;
+              const recorder = recorderRef.current;
+              if (recorder && recorder.state === 'recording') {
+                setStatus('transcribing');
+                recorder.stop();
+              }
+            }
+          }
+        }
       }, SPEECH_VISUALIZER_INTERVAL_MS);
     },
     [cleanupAudioAnalysis, resetSpeechVisualizer]

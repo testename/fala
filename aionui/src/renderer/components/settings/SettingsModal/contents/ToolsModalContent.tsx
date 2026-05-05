@@ -159,7 +159,7 @@ const SpeechToTextSettingsSection: React.FC<{
       </div>
 
       {/* TTS: read AI responses aloud */}
-      <div className='flex items-center justify-between gap-12px mb-20px'>
+      <div className='flex items-center justify-between gap-12px mb-8px'>
         <div className='flex flex-col gap-2px'>
           <span className='text-13px text-t-primary'>{t('settings.speechTTS', { defaultValue: 'Read AI responses aloud' })}</span>
           <span className='text-12px text-t-secondary'>{t('settings.speechTTSDescription', { defaultValue: 'Automatically speak AI responses using text-to-speech after each reply.' })}</span>
@@ -168,6 +168,34 @@ const SpeechToTextSettingsSection: React.FC<{
           checked={Boolean(config.ttsEnabled)}
           onChange={(checked) => {
             onChange((current) => ({ ...current, ttsEnabled: checked }));
+          }}
+        />
+      </div>
+
+      {/* VAD: voice activity detection */}
+      <div className='flex items-center justify-between gap-12px mb-8px'>
+        <div className='flex flex-col gap-2px'>
+          <span className='text-13px text-t-primary'>{t('settings.speechVAD', { defaultValue: 'Voice Activity Detection (VAD)' })}</span>
+          <span className='text-12px text-t-secondary'>{t('settings.speechVADDescription', { defaultValue: 'Automatically stop recording after 1.5s of silence is detected.' })}</span>
+        </div>
+        <Switch
+          checked={Boolean(config.vadEnabled)}
+          onChange={(checked) => {
+            onChange((current) => ({ ...current, vadEnabled: checked }));
+          }}
+        />
+      </div>
+
+      {/* Continuous mode: auto-restart mic after TTS */}
+      <div className='flex items-center justify-between gap-12px mb-20px'>
+        <div className='flex flex-col gap-2px'>
+          <span className='text-13px text-t-primary'>{t('settings.speechContinuous', { defaultValue: 'Continuous voice mode' })}</span>
+          <span className='text-12px text-t-secondary'>{t('settings.speechContinuousDescription', { defaultValue: 'After the AI finishes speaking, the microphone automatically activates again. Requires TTS.' })}</span>
+        </div>
+        <Switch
+          checked={Boolean(config.continuousMode)}
+          onChange={(checked) => {
+            onChange((current) => ({ ...current, continuousMode: checked }));
           }}
         />
       </div>

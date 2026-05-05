@@ -28,6 +28,8 @@ export type DeepgramSpeechToTextConfig = {
 export type SpeechToTextConfig = {
   autoSend?: boolean;
   ttsEnabled?: boolean;
+  vadEnabled?: boolean;
+  continuousMode?: boolean;
   enabled: boolean;
   provider: SpeechToTextProvider;
   deepgram?: DeepgramSpeechToTextConfig;
